@@ -34,3 +34,18 @@ OracleはWindows ARM64ホスト対応を実験的機能としている。同じV
 検証した信号の経路は **WebPanel → WebSocket → GAR Bridge → gpio-simのGPIO 17 → アプリ → GPIO 18 → Bridge → WebPanel**。WSLの起動・停止はWindows側で管理した。今回のGAR checkoutではWSL専用のSim Host controllerは未実装で、ホスト管理の診断はprovider未設定を返す。SSH経由のruntimeとアプリのbuild／deploy／start、Bridgeの入出力はこの構成で確認済み。 [GARのシミュレーション仕様](06_SIMULATION.md)
 
 検証時のGARは `104ea386380212ce1a8174291c0fd678cc3feb6d`、gar-toolsは `3f3c07c3f422b75f81093f7fde91fba63803a312`。
+
+## WSL 2への外部I/O接続
+
+GPIOの検証ではカーネル内の仮想デバイスを使った。外部機器を使う場合は、USB機器をUSB/IPでLinuxに渡す経路と、Windowsで取り込んだ映像やシリアルデータをネットワーク経由で渡す経路を選べる。
+
+| I/O | 接続経路と確認点 |
+| --- | --- |
+| HDMI入力 | HDMI映像源 → USB UVCキャプチャ → `usbipd-win` → WSLの `/dev/videoN`。LinuxアプリはV4L2で読み取る。Windows側でUVCキャプチャを開き、アプリが対応するネットワーク映像としてWSLへ送る方法もある。解像度、フレームレート、遅延は機器ごとに測定する。 [MicrosoftのUSB接続資料](https://learn.microsoft.com/windows/wsl/connect-usb) · [MicrosoftのUVCキャプチャ資料](https://learn.microsoft.com/windows/win32/medfound/audio-video-capture-in-media-foundation) |
+| HDMI出力 | WSLgのLinux GUIまたはWindowsのブラウザーでWebPanelを開き、Windowsに接続した外部モニターへ表示する。物理端子と表示モードはWindowsが管理する。組み込みボードのHDMIコントローラー、出力タイミング、コネクターの制御は対象ボードで検証する。 [MicrosoftのWSLg資料](https://learn.microsoft.com/windows/wsl/tutorials/gui-apps) |
+| SDI入力・出力 | 入力はSDI→HDMI変換器からUSBキャプチャへ接続できる。出力はWindowsのHDMI出力からHDMI→SDI変換器へ接続できる。SDIの同期やタイムコードをアプリで扱う場合は、専用機器の対応機種、ホストOS／CPUのドライバー、SDKを確認する。 [Blackmagic Desktop Videoマニュアル](https://documents.blackmagicdesign.com/UserManuals/DesktopVideoManual.pdf) |
+| UART入出力 | USB–UARTアダプターを `usbipd-win` でWSLに接続し、Linuxアプリが `/dev/ttyUSB*` または `/dev/ttyACM*` から送受信する。実機の信号レベルとピン配置に合うアダプターを選び、TTLとRS-232を区別する。WindowsでCOMポートを開き、TCPなどでバイト列を渡す構成も取れる。 [MicrosoftのUSB接続資料](https://learn.microsoft.com/windows/wsl/connect-usb) |
+
+このPCのカスタムカーネルでは、`modinfo` でUSB/IPの `vhci-hcd`、FTDI用の `ftdi_sio`、UVC用の `uvcvideo` が存在することを確認した。USB機器の接続と、HDMI・SDI・UARTの実信号の入出力は未検証。USB/IPでWSLに接続中の機器はWindows側から開けなくなる。 [MicrosoftのUSB接続資料](https://learn.microsoft.com/windows/wsl/connect-usb)
+
+GAR Bridgeにはブラウザー映像を仮想カメラへ渡す経路があり、Linuxアプリは `/dev/videoN` として扱える。この経路に必要な `v4l2loopback` は検証時のWSLカーネル環境では見つからなかった。USBキャプチャを使う経路では、UVCデバイスとして認識できればアプリから直接読み取れる。
